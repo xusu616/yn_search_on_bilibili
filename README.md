@@ -1,0 +1,66 @@
+# B站搜索身份改写
+
+面向 `tv.danmaku.bili` 的经典 Xposed/LSPosed 模块，API 版本声明为 102。
+
+## 分析结论
+
+当前手机使用的哔哩哔哩为 `8.3.0`（`8030200`）。
+
+- 国内版主搜索入口是
+  `com.bilibili.search2.result.BiliMainSearchResultDataLoader`。
+- 国内版使用
+  `com.bapis.bilibili.polymer.app.search.v1.SearchAllRequest`。
+- 国际版 `com.bstar.intl` 3.83.1 使用
+  `com.bapis.bilibili.intl.app.interfaces.v1.SearchReq` 和
+  `SearchTypeReq`，同样连接 `grpc.biliapi.net`。
+- 对国内版 APK 全量搜索“药娘”没有命中，因此不是 APK 内写死的
+  本地关键词黑名单。屏蔽发生在远程接口或服务端策略层。
+
+模块据此只改变搜索请求的客户端身份，不修改搜索框文字，也不尝试过滤
+客户端结果。
+
+## Hook 路径
+
+| 层 | 类/方法 | 处理 |
+| --- | --- | --- |
+| 搜索入口 | `com.bilibili.search2.result.BiliMainSearchResultDataLoader.f/g` | 建立搜索请求作用域 |
+| gRPC 元数据 | `r51.a.n()` | 将 `Metadata.mobi_app` 改为 `android_i` |
+| gRPC 设备信息 | `r51.a.k()` | 将 `Device.mobi_app` 改为 `android_i` |
+| gRPC 调用包装 | `x51.a` / `x51.a$a.e` | 仅对 `SearchAll` 等搜索 RPC 打开作用域 |
+| HTTP/1.1 | `l61.a.intercept` | 识别搜索 URL 并打开作用域 |
+| REST 公共参数 | `DefaultRequestInterceptor.addCommonParam(Map)` | 搜索时改写 `mobi_app` 和 `build` |
+
+所有身份改写都有请求作用域限制，不修改播放、账号、心跳等无关请求。
+
+## 构建
+
+```powershell
+.\gradlew.bat test assembleDebug
+```
+
+产物位于：
+
+```text
+app\build\outputs\apk\debug\app-debug.apk
+```
+
+## 使用
+
+1. 安装 `app-debug.apk`。
+2. 在 LSPosed 中启用模块。
+3. 作用域勾选哔哩哔哩 `tv.danmaku.bili`。
+4. 强制停止哔哩哔哩并重新打开。
+5. 搜索后过滤 LSPosed 日志中的 `BiliSearchUnlock`。
+
+日志中应能看到搜索作用域及 `rewrote n/k` 行。
+
+## 版本限制
+
+本模块按哔哩哔哩 `8.3.0` 的混淆名校准。升级宿主后，如果日志只剩
+“hooks installed”，没有再出现 `gRPC identity providers hooked` 或
+`HTTP/1.1 search scope hooked`，说明类名已漂移，需要重新分析。
+
+国内版和国际版的主搜索协议结构不同。本模块采用国际版身份请求国内版
+原接口；若服务端仍依据 `SearchAll` 服务类型或账号地区裁剪结果，可能
+出现“身份已改写但结果仍为空”。届时只能继续走替代结果协议，不能再靠
+修改本地过滤函数解决。

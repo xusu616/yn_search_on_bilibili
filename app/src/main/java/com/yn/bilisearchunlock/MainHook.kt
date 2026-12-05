@@ -1,0 +1,332 @@
+package com.yn.bilisearchunlock
+
+import android.app.Application
+import android.os.Handler
+import android.os.Looper
+import de.robv.android.xposed.IXposedHookLoadPackage
+import de.robv.android.xposed.XC_MethodHook
+import de.robv.android.xposed.XposedBridge
+import de.robv.android.xposed.XposedHelpers
+import de.robv.android.xposed.callbacks.XC_LoadPackage
+import java.util.Collections
+import java.util.WeakHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+
+class MainHook : IXposedHookLoadPackage {
+    override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
+        if (lpparam.packageName != XposedConfig.TARGET_PACKAGE) return
+        if (lpparam.processName != lpparam.packageName) return
+
+        log("loading in ${lpparam.packageName}/${lpparam.processName}")
+        installHooksAfterApplicationCreated(lpparam)
+    }
+
+    private fun installHooksAfterApplicationCreated(lpparam: XC_LoadPackage.LoadPackageParam) {
+        val installed = AtomicBoolean(false)
+        val markInstalled = object : XC_MethodHook() {
+            override fun afterHookedMethod(param: MethodHookParam) {
+                val application = param.thisObject as? Application ?: return
+                if (application.packageName != XposedConfig.TARGET_PACKAGE) return
+                if (!installed.compareAndSet(false, true)) return
+
+                Handler(Looper.getMainLooper()).postDelayed({
+                    try {
+                        installHooks(lpparam.classLoader)
+                    } catch (t: Throwable) {
+                        warn("deferred hook installation failed", t)
+                    }
+                }, HOOK_INSTALL_DELAY_MS)
+            }
+        }
+
+        try {
+            XposedHelpers.findAndHookMethod(
+                Application::class.java,
+                "onCreate",
+                markInstalled,
+            )
+            log("hook installation deferred until Application.onCreate")
+        } catch (t: Throwable) {
+            installed.set(false)
+            warn("failed to schedule deferred hook installation", t)
+        }
+    }
+
+    private fun installHooks(classLoader: ClassLoader) {
+        hookSearchEntry(classLoader)
+        hookMetadataProviders(classLoader)
+        hookHttp1Interceptor(classLoader)
+        hookGrpcInterceptor(classLoader)
+        hookRestIdentity(classLoader)
+
+        log("hooks installed")
+    }
+
+    private fun hookSearchEntry(classLoader: ClassLoader) {
+        try {
+            val loader = loadClass("com.bilibili.search2.result.BiliMainSearchResultDataLoader", classLoader)
+            var hooked = 0
+            for (method in loader.declaredMethods) {
+                if (method.name != "f" && method.name != "g") continue
+                if (method.parameterTypes.firstOrNull() != String::class.java) continue
+
+                XposedBridge.hookMethod(method, object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        SearchRequestScope.enter()
+                        val query = param.args.firstOrNull() as? String
+                        logDebug("${method.name}: queryLength=${query?.length ?: 0} args=${param.args.size}")
+                    }
+
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        SearchRequestScope.leave()
+                    }
+                })
+                hooked += 1
+            }
+            if (hooked == 0) warn("search data loader methods were not found")
+            else log("search request scope hooked ($hooked methods)")
+        } catch (t: Throwable) {
+            warn("search data loader hook failed", t)
+        }
+    }
+
+    private fun hookMetadataProviders(classLoader: ClassLoader) {
+        try {
+            val provider = loadClass("r51.a", classLoader)
+            hookProvider(provider, "n", IdentityPayload::rewriteMetadata)
+            hookProvider(provider, "k", IdentityPayload::rewriteDevice)
+            log("gRPC identity providers hooked")
+        } catch (t: Throwable) {
+            warn("gRPC identity provider hook failed", t)
+        }
+    }
+
+    private fun hookProvider(
+        providerClass: Class<*>,
+        methodName: String,
+        rewrite: (ByteArray) -> ByteArray,
+    ) {
+        val method = providerClass.declaredMethods.firstOrNull {
+            it.name == methodName && it.parameterTypes.isEmpty()
+        } ?: throw NoSuchMethodException("${providerClass.name}.$methodName()")
+
+        XposedBridge.hookMethod(method, object : XC_MethodHook() {
+            override fun afterHookedMethod(param: MethodHookParam) {
+                if (!mustRewriteSearchIdentity(methodName)) return
+                val source = param.result as? ByteArray ?: return
+                val rewritten = rewrite(source)
+                if (!rewritten.contentEquals(source)) {
+                    param.result = rewritten
+                    logDebug("rewrote $methodName ${source.size}->${rewritten.size} bytes")
+                }
+            }
+        })
+    }
+
+    private fun mustRewriteSearchIdentity(providerMethod: String): Boolean {
+        if (SearchRequestScope.isActive()) return true
+        val stack = Thread.currentThread().stackTrace
+        return stack.any { frame ->
+            val className = frame.className
+            className.contains("BiliMainSearchResultDataLoader") ||
+                className.contains("SearchMossKtx") ||
+                (className.contains("polymer.app.search") &&
+                    (frame.methodName.contains("Search", ignoreCase = true) ||
+                        providerMethod in setOf("k", "n")))
+        }
+    }
+
+    private fun hookHttp1Interceptor(classLoader: ClassLoader) {
+        try {
+            val interceptor = loadClass("l61.a", classLoader)
+            val method = interceptor.declaredMethods.firstOrNull {
+                it.name == "intercept" && it.parameterTypes.size == 1
+            } ?: throw NoSuchMethodException("l61.a.intercept")
+
+            XposedBridge.hookMethod(method, object : XC_MethodHook() {
+                private val entered = ThreadLocal.withInitial<Boolean> { false }
+
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    val isSearch = isSearchHttpCall(param.args.firstOrNull())
+                    entered.set(isSearch)
+                    if (isSearch) SearchRequestScope.enter()
+                }
+
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    if (entered.get() == true) SearchRequestScope.leave()
+                    entered.remove()
+                }
+            })
+            log("HTTP/1.1 search scope hooked")
+        } catch (t: Throwable) {
+            warn("HTTP/1.1 search scope hook failed", t)
+        }
+    }
+
+    private fun hookGrpcInterceptor(classLoader: ClassLoader) {
+        val rpcNames = Collections.synchronizedMap(WeakHashMap<Any, String>())
+        try {
+            val interceptor = loadClass("x51.a", classLoader)
+            val createCall = interceptor.declaredMethods.firstOrNull {
+                it.name == "a" && it.parameterTypes.size == 3
+            } ?: throw NoSuchMethodException("x51.a.a")
+
+            XposedBridge.hookMethod(createCall, object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    val wrapper = param.result ?: return
+                    val rpcName = extractGrpcMethodName(param.args.firstOrNull()) ?: return
+                    rpcNames[wrapper] = rpcName
+                    logDebug("gRPC call $rpcName")
+                }
+            })
+
+            val wrapper = loadClass("x51.a\$a", classLoader)
+            val executeCall = wrapper.declaredMethods.firstOrNull {
+                it.name == "e" && it.parameterTypes.size == 2
+            } ?: throw NoSuchMethodException("x51.a\$a.e")
+
+            XposedBridge.hookMethod(executeCall, object : XC_MethodHook() {
+                private val entered = ThreadLocal.withInitial<Boolean> { false }
+
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    val rpcName = rpcNames[param.thisObject]
+                    val isSearch = rpcName != null && isSearchRpc(rpcName)
+                    entered.set(isSearch)
+                    if (isSearch) SearchRequestScope.enter()
+                }
+
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    if (entered.get() == true) SearchRequestScope.leave()
+                    entered.remove()
+                }
+            })
+            log("gRPC HTTP/2 search scope hooked")
+        } catch (t: Throwable) {
+            warn("gRPC HTTP/2 search scope hook failed", t)
+        }
+    }
+
+    private fun hookRestIdentity(classLoader: ClassLoader) {
+        try {
+            val base = loadClass("com.bilibili.okretro.interceptor.DefaultRequestInterceptor", classLoader)
+            val intercept = base.declaredMethods.firstOrNull {
+                it.name == "intercept" && it.parameterTypes.size == 1
+            }
+            if (intercept != null) {
+                XposedBridge.hookMethod(intercept, object : XC_MethodHook() {
+                    private val entered = ThreadLocal.withInitial<Boolean> { false }
+
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val isSearch = isSearchHttpCall(param.args.firstOrNull())
+                        entered.set(isSearch)
+                        if (isSearch) SearchRequestScope.enter()
+                    }
+
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        if (entered.get() == true) SearchRequestScope.leave()
+                        entered.remove()
+                    }
+                })
+            }
+
+            hookCommonParams(base)
+            runCatching {
+                hookCommonParams(loadClass("com.bilibili.lib.accounts.AuthInterceptor", classLoader))
+            }
+            log("REST search identity hooked")
+        } catch (t: Throwable) {
+            warn("REST search identity hook failed", t)
+        }
+    }
+
+    private fun hookCommonParams(interceptorClass: Class<*>) {
+        val method = interceptorClass.declaredMethods.firstOrNull {
+            it.name == "addCommonParam" &&
+                it.parameterTypes.size == 1 &&
+                Map::class.java.isAssignableFrom(it.parameterTypes[0])
+        } ?: return
+
+        XposedBridge.hookMethod(method, object : XC_MethodHook() {
+            @Suppress("UNCHECKED_CAST")
+            override fun afterHookedMethod(param: MethodHookParam) {
+                if (!SearchRequestScope.isActive()) return
+                val map = param.args.firstOrNull() as? MutableMap<Any?, Any?> ?: return
+                map["mobi_app"] = XposedConfig.MOBI_APP
+                map["build"] = XposedConfig.BUILD.toString()
+                logDebug("rewrote REST identity in ${interceptorClass.name}")
+            }
+        })
+    }
+
+    private fun isSearchHttpCall(requestOrChain: Any?): Boolean {
+        val request = callSafely(requestOrChain, "request") ?: requestOrChain ?: return false
+        val url = callSafely(request, "url") ?: return false
+        return isSearchText(url.toString())
+    }
+
+    private fun isSearchRpc(rpcName: String): Boolean = isSearchText(rpcName)
+
+    private fun isSearchText(text: String): Boolean {
+        val lower = text.lowercase()
+        return lower.contains("searchall") ||
+            lower.contains("search_all") ||
+            lower.contains("searchmoss") ||
+            lower.contains("search/type") ||
+            lower.contains("/x/v2/search") ||
+            lower.contains("/x/web-interface/search")
+    }
+
+    private fun extractGrpcMethodName(descriptor: Any?): String? {
+        if (descriptor == null) return null
+        descriptor.javaClass.methods.forEach { method ->
+            if (method.parameterTypes.isNotEmpty() || method.returnType != String::class.java) return@forEach
+            val value = runCatching { method.invoke(descriptor) as? String }.getOrNull()
+            if (!value.isNullOrBlank() && value.contains('/')) return value
+        }
+        return descriptor.toString().takeIf { it.contains('/') }
+    }
+
+    private fun callSafely(receiver: Any?, methodName: String): Any? {
+        if (receiver == null) return null
+        return runCatching { XposedHelpers.callMethod(receiver, methodName) }.getOrNull()
+    }
+
+    private fun loadClass(name: String, classLoader: ClassLoader): Class<*> {
+        return XposedHelpers.findClass(name, classLoader)
+    }
+
+    private fun log(message: String) {
+        XposedBridge.log("BiliSearchUnlock: $message")
+    }
+
+    private fun warn(message: String, throwable: Throwable? = null) {
+        if (throwable == null) {
+            XposedBridge.log("BiliSearchUnlock: WARN $message")
+        } else {
+            XposedBridge.log("BiliSearchUnlock: WARN $message: $throwable")
+        }
+    }
+
+    private fun logDebug(message: String) {
+        XposedBridge.log("BiliSearchUnlock: $message")
+    }
+
+    private companion object {
+        const val HOOK_INSTALL_DELAY_MS = 1_000L
+    }
+}
+
+private object SearchRequestScope {
+    private val depth = ThreadLocal.withInitial<Int> { 0 }
+
+    fun enter() {
+        depth.set((depth.get() ?: 0) + 1)
+    }
+
+    fun leave() {
+        val current = depth.get() ?: 0
+        if (current <= 1) depth.remove() else depth.set(current - 1)
+    }
+
+    fun isActive(): Boolean = (depth.get() ?: 0) > 0
+}
