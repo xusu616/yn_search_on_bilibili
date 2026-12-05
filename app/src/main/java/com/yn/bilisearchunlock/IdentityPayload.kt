@@ -12,9 +12,11 @@ import java.nio.charset.StandardCharsets
 internal object IdentityPayload {
     private const val METADATA_MOBI_APP_FIELD = 2
     private const val METADATA_BUILD_FIELD = 4
+    private const val METADATA_CHANNEL_FIELD = 5
 
     private const val DEVICE_BUILD_FIELD = 2
     private const val DEVICE_MOBI_APP_FIELD = 4
+    private const val DEVICE_CHANNEL_FIELD = 7
     private const val DEVICE_VERSION_NAME_FIELD = 13
 
     fun rewriteMetadata(source: ByteArray): ByteArray {
@@ -22,6 +24,7 @@ internal object IdentityPayload {
             source = source,
             stringFields = mapOf(
                 METADATA_MOBI_APP_FIELD to XposedConfig.MOBI_APP,
+                METADATA_CHANNEL_FIELD to XposedConfig.CHANNEL,
             ),
             varintFields = mapOf(
                 METADATA_BUILD_FIELD to XposedConfig.BUILD,
@@ -34,6 +37,7 @@ internal object IdentityPayload {
             source = source,
             stringFields = mapOf(
                 DEVICE_MOBI_APP_FIELD to XposedConfig.MOBI_APP,
+                DEVICE_CHANNEL_FIELD to XposedConfig.CHANNEL,
                 DEVICE_VERSION_NAME_FIELD to XposedConfig.VERSION_NAME,
             ),
             varintFields = mapOf(
@@ -165,7 +169,8 @@ internal object IdentityPayload {
 internal object XposedConfig {
     const val TARGET_PACKAGE = "tv.danmaku.bili"
     const val TARGET_VERSION_CODE = 8030200
-    const val MOBI_APP = "android_i"
+    const val MOBI_APP = "bstar_a"
+    const val CHANNEL = "google"
     const val BUILD = 3831100L
     const val VERSION_NAME = "3.83.1"
 }
