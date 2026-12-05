@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">B站搜索身份改写</string>
     <string name="xposed_description">仅在哔哩哔哩搜索请求中使用国际版 mobi_app 身份</string>
-    <string name="main_instructions">当前策略\n\n• 仅在搜索请求中改写身份\n• gRPC：mobi_app 改为 android_i\n• REST：同步改写 mobi_app 与 build\n• 播放、账号、心跳等其他请求不变\n\n使用步骤\n\n1. 在 LSPosed 中启用本模块\n2. 作用域只勾选“哔哩哔哩”\n3. 强制停止哔哩哔哩后重新打开\n4. 搜索后过滤 LSPosed 日志中的 BiliSearchUnlock\n\n版本说明\n\n本版按哔哩哔哩 8.3.0（8030200）校准。若升级后日志没有再出现搜索 Hook 行，说明混淆类名已经变化。\n\n注意\n\n国内版主搜索接口和国际版请求结构并不相同。本模块采用国际版客户端身份请求原接口；若服务端仍按国内版 SearchAll 服务裁剪结果，日志会显示身份已改写但结果仍为空。</string>
+    <string name="main_instructions">当前策略\n\n• 搜索请求使用国际版 bstar_a 身份\n• gRPC：mobi_app=bstar_a，channel=google\n• 若 SearchAll 返回 0 条，自动把同一关键词交给已安装的国际版搜索页\n• 播放、账号、心跳等其他请求不变\n\n使用步骤\n\n1. 同时安装国内版和国际版哔哩哔哩\n2. 在 LSPosed 中启用本模块，作用域勾选国内版“哔哩哔哩”\n3. 强制停止国内版后重新打开\n4. 国内版搜不到时，模块会自动打开国际版搜索页\n\n版本说明\n\n本版按国内版 8.3.0（8030200）和国际版 3.83.1 校准。若国内版升级后日志不再出现搜索 Hook 行，说明混淆类名已经变化。</string>
 </resources>

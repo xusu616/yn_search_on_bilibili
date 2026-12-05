@@ -1,6 +1,10 @@
 package com.yn.bilisearchunlock
 
 import android.app.Application
+import android.app.SearchManager
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import de.robv.android.xposed.IXposedHookLoadPackage
@@ -11,8 +15,16 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage
 import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 class MainHook : IXposedHookLoadPackage {
+    @Volatile
+    private var hostApplication: Application? = null
+    private val pendingQuery = AtomicReference<String?>(null)
+    private val pendingQueryAt = AtomicLong(0L)
+    private val lastHandoffAt = AtomicLong(0L)
+
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
         if (lpparam.packageName != XposedConfig.TARGET_PACKAGE) return
         if (lpparam.processName != lpparam.packageName) return
@@ -27,6 +39,7 @@ class MainHook : IXposedHookLoadPackage {
             override fun afterHookedMethod(param: MethodHookParam) {
                 val application = param.thisObject as? Application ?: return
                 if (application.packageName != XposedConfig.TARGET_PACKAGE) return
+                hostApplication = application
                 if (!installed.compareAndSet(false, true)) return
 
                 Handler(Looper.getMainLooper()).postDelayed({
@@ -58,6 +71,7 @@ class MainHook : IXposedHookLoadPackage {
         hookHttp1Interceptor(classLoader)
         hookGrpcInterceptor(classLoader)
         hookRestIdentity(classLoader)
+        hookSearchResponse(classLoader)
 
         log("hooks installed")
     }
@@ -74,6 +88,10 @@ class MainHook : IXposedHookLoadPackage {
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         SearchRequestScope.enter()
                         val query = param.args.firstOrNull() as? String
+                        if (!query.isNullOrBlank()) {
+                            pendingQuery.set(query)
+                            pendingQueryAt.set(System.currentTimeMillis())
+                        }
                         logDebug("${method.name}: queryLength=${query?.length ?: 0} args=${param.args.size}")
                     }
 
@@ -239,6 +257,42 @@ class MainHook : IXposedHookLoadPackage {
         }
     }
 
+    private fun hookSearchResponse(classLoader: ClassLoader) {
+        try {
+            val handler = loadClass(
+                "com.bapis.bilibili.polymer.app.search.v1." +
+                    "SearchMossKtxKt\$suspendSearchAll\$\$inlined\$suspendCall\$1",
+                classLoader,
+            )
+            var hooked = 0
+            for (method in handler.declaredMethods) {
+                if (method.name != "onNext" || method.parameterTypes.size != 1) continue
+                XposedBridge.hookMethod(method, object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val response = param.args.firstOrNull() ?: return
+                        val itemCount = runCatching {
+                            XposedHelpers.callMethod(response, "getItemCount") as? Number
+                        }.getOrNull()
+                        val page = runCatching {
+                            XposedHelpers.callMethod(response, "getPage") as? Number
+                        }.getOrNull()
+                        logDebug("SearchAll response items=${itemCount ?: "?"} page=${page ?: "?"}")
+                        if (itemCount?.toInt() == 0) {
+                            handoffToInternationalSearch()
+                        } else {
+                            pendingQuery.set(null)
+                        }
+                    }
+                })
+                hooked += 1
+            }
+            if (hooked == 0) warn("SearchAll response method was not found")
+            else log("SearchAll response diagnostics hooked")
+        } catch (t: Throwable) {
+            warn("SearchAll response diagnostics hook failed", t)
+        }
+    }
+
     private fun hookCommonParams(interceptorClass: Class<*>) {
         val method = interceptorClass.declaredMethods.firstOrNull {
             it.name == "addCommonParam" &&
@@ -252,10 +306,45 @@ class MainHook : IXposedHookLoadPackage {
                 if (!SearchRequestScope.isActive()) return
                 val map = param.args.firstOrNull() as? MutableMap<Any?, Any?> ?: return
                 map["mobi_app"] = XposedConfig.MOBI_APP
+                map["channel"] = XposedConfig.CHANNEL
                 map["build"] = XposedConfig.BUILD.toString()
                 logDebug("rewrote REST identity in ${interceptorClass.name}")
             }
         })
+    }
+
+    private fun handoffToInternationalSearch() {
+        val requestedQuery = pendingQuery.getAndSet(null) ?: return
+        val requestedAt = pendingQueryAt.get()
+        val now = System.currentTimeMillis()
+        if (now - requestedAt > QUERY_VALIDITY_MS) return
+        if (now - lastHandoffAt.get() < HANDOFF_COOLDOWN_MS) return
+
+        val application = hostApplication ?: return
+        for (packageName in INTERNATIONAL_PACKAGES) {
+            val intent = Intent(Intent.ACTION_SEARCH).apply {
+                component = ComponentName(packageName, INTERNATIONAL_SEARCH_ACTIVITY)
+                putExtra(SearchManager.QUERY, requestedQuery)
+                putExtra("query", requestedQuery)
+                putExtra("keyword", requestedQuery)
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                )
+            }
+            try {
+                application.startActivity(intent)
+                lastHandoffAt.set(now)
+                log("handed off empty search to $packageName")
+                return
+            } catch (_: ActivityNotFoundException) {
+                logDebug("international search activity not found in $packageName")
+            } catch (t: Throwable) {
+                warn("search handoff to $packageName failed", t)
+                return
+            }
+        }
     }
 
     private fun isSearchHttpCall(requestOrChain: Any?): Boolean {
@@ -313,6 +402,11 @@ class MainHook : IXposedHookLoadPackage {
 
     private companion object {
         const val HOOK_INSTALL_DELAY_MS = 1_000L
+        const val QUERY_VALIDITY_MS = 30_000L
+        const val HANDOFF_COOLDOWN_MS = 3_000L
+        const val INTERNATIONAL_SEARCH_ACTIVITY =
+            "com.bilibili.search.main.BiliMainSearchActivity"
+        val INTERNATIONAL_PACKAGES = listOf("com.bstar.intl", "com.bilibili.app.in")
     }
 }
 

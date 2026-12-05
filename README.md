@@ -24,11 +24,15 @@
 | 层 | 类/方法 | 处理 |
 | --- | --- | --- |
 | 搜索入口 | `com.bilibili.search2.result.BiliMainSearchResultDataLoader.f/g` | 建立搜索请求作用域 |
-| gRPC 元数据 | `r51.a.n()` | 将 `Metadata.mobi_app` 改为 `android_i` |
-| gRPC 设备信息 | `r51.a.k()` | 将 `Device.mobi_app` 改为 `android_i` |
+| gRPC 元数据 | `r51.a.n()` | 将 `Metadata.mobi_app` 改为 `bstar_a` |
+| gRPC 设备信息 | `r51.a.k()` | 将 `Device.mobi_app` 改为 `bstar_a` |
 | gRPC 调用包装 | `x51.a` / `x51.a$a.e` | 仅对 `SearchAll` 等搜索 RPC 打开作用域 |
 | HTTP/1.1 | `l61.a.intercept` | 识别搜索 URL 并打开作用域 |
-| REST 公共参数 | `DefaultRequestInterceptor.addCommonParam(Map)` | 搜索时改写 `mobi_app` 和 `build` |
+| REST 公共参数 | `DefaultRequestInterceptor.addCommonParam(Map)` | 搜索时改写 `mobi_app`、`channel` 和 `build` |
+
+国际版 3.83.1 的实际 Manifest 使用 `MOBI_APP=bstar_a`，
+`FAWKES_APP_KEY=bstar_a2022`，而不是部分旧版本使用的
+`android_i`。因此当前模块使用 `bstar_a` 作为 gRPC 身份。
 
 所有身份改写都有请求作用域限制，不修改播放、账号、心跳等无关请求。
 
@@ -60,7 +64,10 @@ app\build\outputs\apk\debug\app-debug.apk
 “hooks installed”，没有再出现 `gRPC identity providers hooked` 或
 `HTTP/1.1 search scope hooked`，说明类名已漂移，需要重新分析。
 
-国内版和国际版的主搜索协议结构不同。本模块采用国际版身份请求国内版
-原接口；若服务端仍依据 `SearchAll` 服务类型或账号地区裁剪结果，可能
-出现“身份已改写但结果仍为空”。届时只能继续走替代结果协议，不能再靠
-修改本地过滤函数解决。
+国内版和国际版的主搜索协议结构不同。模块先用 `bstar_a` 身份请求国内版
+原接口；若 `SearchAll` 仍返回 0 条，则通过导出的
+`android.intent.action.SEARCH` 入口把相同关键词交给已安装的
+`com.bstar.intl` 国际版搜索页。
+
+这条回退链复用国际版自己的请求、鉴权和结果解析，避免在国内版进程中
+重新实现整套国际版 gRPC 模型。
