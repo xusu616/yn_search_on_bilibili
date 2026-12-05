@@ -2,10 +2,17 @@
 <resources>
     <string name="app_name">B站搜索身份改写</string>
     <string name="xposed_description">仅在哔哩哔哩搜索请求中使用国际版 mobi_app 身份</string>
-    <string name="main_instructions">搜索增强开关默认开启。模块只为搜索请求模拟新版国际版 6.10.0 身份：mobi_app=android_i、build=9220200、appId=14。播放、账号、心跳等其他请求不变。</string>
+    <string name="search_scope">为哔哩哔哩的搜索请求使用国际版客户端身份。</string>
     <string name="search_enabled_title">启用搜索增强</string>
-    <string name="search_enabled_summary">使用国际版 6.10.0 的搜索身份请求国内版 SearchAll。</string>
+    <string name="search_behavior">搜索行为</string>
     <string name="fallback_enabled_title">无结果时打开国际版</string>
-    <string name="fallback_enabled_summary">仅当 SearchAll 返回 0 条时，优先打开 com.bilibili.app.in 的搜索页。</string>
-    <string name="settings_hint">设置约 2 秒内生效。若搜索 Hook 未更新，请强制停止国内版哔哩哔哩后重新打开。</string>
+    <string name="fallback_enabled_summary">国内版未找到结果时，在国际版继续搜索相同关键词。</string>
+    <string name="request_details">请求详情</string>
+    <string name="details_summary">国际版客户端 · %1$s</string>
+    <string name="request_parameters">SearchAll\nmobi_app = %1$s\nbuild = %2$d\nappId = %3$d</string>
+    <string name="details_scope">身份改写仅用于搜索，播放、账号和心跳请求沿用原设置。</string>
+    <string name="fallback_target">优先跳转至 com.bilibili.app.in</string>
+    <string name="expand_details">展开详情</string>
+    <string name="collapse_details">收起详情</string>
+    <string name="settings_hint">更改约 2 秒后生效。如未生效，请强制停止国内版哔哩哔哩，再重新打开。</string>
 </resources>
