@@ -7,6 +7,8 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
 
+private const val GET_SETTINGS_METHOD = "get_settings"
+
 internal object SettingsStore {
     private const val PREFS_NAME = "search_settings"
     private const val KEY_SEARCH_ENABLED = "search_enabled"
@@ -49,11 +51,17 @@ internal object SettingsStore {
     )
 }
 
+/**
+ * Read-only bridge from the module app to target processes.
+ *
+ * The host and module have different UIDs, so target hooks cannot read the
+ * module SharedPreferences directly. Only boolean settings are exposed.
+ */
 class SearchSettingsProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
-        if (method != "get_settings") return null
+        if (method != GET_SETTINGS_METHOD) return null
         val context = context ?: return null
         return SettingsStore.snapshot(context)
     }
@@ -78,8 +86,13 @@ class SearchSettingsProvider : ContentProvider() {
         selection: String?,
         selectionArgs: Array<out String>?,
     ): Int = 0
+
 }
 
+/**
+ * Settings are polled lazily by target hooks. A short cache avoids a binder
+ * call for every protobuf metadata read while keeping UI changes responsive.
+ */
 internal object RuntimeSettings {
     private const val AUTHORITY = "${BuildConfig.APPLICATION_ID}.settings"
     private const val CACHE_TTL_MS = 2_000L
@@ -110,7 +123,7 @@ internal object RuntimeSettings {
         val bundle = runCatching {
             context.contentResolver.call(
                 Uri.parse("content://$AUTHORITY"),
-                "get_settings",
+                GET_SETTINGS_METHOD,
                 null,
                 null,
             )

@@ -13,6 +13,8 @@
 - 国际版 `com.bstar.intl` 3.83.1 使用
   `com.bapis.bilibili.intl.app.interfaces.v1.SearchReq` 和
   `SearchTypeReq`，同样连接 `grpc.biliapi.net`。
+- 新版国际版 `com.bilibili.app.in` 6.10.0 已改回主站搜索体系，
+  其搜索 Activity 同样是 `com.bilibili.search2.main.BiliMainSearchActivity`。
 - 对国内版 APK 全量搜索“药娘”没有命中，因此不是 APK 内写死的
   本地关键词黑名单。屏蔽发生在远程接口或服务端策略层。
 
@@ -24,8 +26,8 @@
 | 层 | 类/方法 | 处理 |
 | --- | --- | --- |
 | 搜索入口 | `com.bilibili.search2.result.BiliMainSearchResultDataLoader.f/g` | 建立搜索请求作用域 |
-| gRPC 元数据 | `r51.a.n()` | 将 `Metadata.mobi_app` 改为 `bstar_a` |
-| gRPC 设备信息 | `r51.a.k()` | 将 `Device.mobi_app` 改为 `bstar_a` |
+| gRPC 元数据 | `r51.a.n()` | 改写为 `android_i`、`build=9220200`、`channel=google` |
+| gRPC 设备信息 | `r51.a.k()` | 同步改写 `appId=14`、版本名 `6.10.0` |
 | gRPC 调用包装 | `x51.a` / `x51.a$a.e` | 仅对 `SearchAll` 等搜索 RPC 打开作用域 |
 | HTTP/1.1 | `l61.a.intercept` | 识别搜索 URL 并打开作用域 |
 | REST 公共参数 | `DefaultRequestInterceptor.addCommonParam(Map)` | 搜索时改写 `mobi_app`、`channel` 和 `build` |
@@ -35,6 +37,9 @@
 `com.bstar.intl` 3.83.1 才使用 `bstar_a`。
 
 所有身份改写都有请求作用域限制，不修改播放、账号、心跳等无关请求。
+
+在当前国内版 8.3.0 和新版国际版 6.10.0 的组合上实测，
+`SearchAll` 可直接返回 20 条结果。国际版 App 回退因此不是默认路径。
 
 ## 构建
 
@@ -70,10 +75,12 @@ app\build\outputs\apk\debug\app-debug.apk
 “hooks installed”，没有再出现 `gRPC identity providers hooked` 或
 `HTTP/1.1 search scope hooked`，说明类名已漂移，需要重新分析。
 
-国内版和国际版的主搜索协议结构不同。模块先用 `bstar_a` 身份请求国内版
-原接口；若 `SearchAll` 仍返回 0 条，则通过导出的
-`android.intent.action.SEARCH` 入口把相同关键词优先交给
-`com.bilibili.app.in`，其次才尝试 `com.bstar.intl`。
+旧版国际白版的 `SearchReq/SearchResp` 与国内版结构不同，直接复制其
+gRPC 模型需要额外协议转换；网页端 `bilibili.tv` 也会按地区和风控策略
+返回 `10003003` 或 `412`。这些替代路径都保留在问题和设置说明中，
+但默认不依赖它们。
 
-这条回退链复用国际版自己的请求、鉴权和结果解析，避免在国内版进程中
-重新实现整套国际版 gRPC 模型。
+若 `SearchAll` 仍返回 0 条，可手动开启“无结果时打开国际版”。模块会
+通过导出的 `android.intent.action.SEARCH` 入口把相同关键词优先交给
+`com.bilibili.app.in`，其次才尝试旧的 `com.bstar.intl`。该回退默认关闭，
+开启后失败时仍可恢复为纯国内搜索行为。

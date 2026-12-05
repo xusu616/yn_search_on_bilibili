@@ -18,8 +18,8 @@ class IdentityPayloadTest {
         val rewritten = IdentityPayload.rewriteMetadata(source)
 
         assertEquals("access-token", readStringField(rewritten, 1))
-        assertEquals(XposedConfig.MOBI_APP, readStringField(rewritten, 2))
-        assertEquals(XposedConfig.BUILD, readVarintField(rewritten, 4))
+        assertEquals(SearchIdentityProfile.MOBI_APP, readStringField(rewritten, 2))
+        assertEquals(SearchIdentityProfile.BUILD, readVarintField(rewritten, 4))
         assertEquals("guest-id", readStringField(rewritten, 6))
     }
 
@@ -34,11 +34,11 @@ class IdentityPayloadTest {
 
         val rewritten = IdentityPayload.rewriteDevice(source)
 
-        assertEquals(XposedConfig.APP_ID, readVarintField(rewritten, 1))
-        assertEquals(XposedConfig.BUILD, readVarintField(rewritten, 2))
+        assertEquals(SearchIdentityProfile.APP_ID, readVarintField(rewritten, 1))
+        assertEquals(SearchIdentityProfile.BUILD, readVarintField(rewritten, 2))
         assertEquals("buvid", readStringField(rewritten, 3))
-        assertEquals(XposedConfig.MOBI_APP, readStringField(rewritten, 4))
-        assertEquals(XposedConfig.VERSION_NAME, readStringField(rewritten, 13))
+        assertEquals(SearchIdentityProfile.MOBI_APP, readStringField(rewritten, 4))
+        assertEquals(SearchIdentityProfile.VERSION_NAME, readStringField(rewritten, 13))
     }
 
     private fun message(vararg fields: ByteArray): ByteArray {

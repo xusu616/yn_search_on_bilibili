@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <application
         android:allowBackup="false"
@@ -20,10 +21,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Read-only bridge for the cross-UID Hook process; writes remain internal. -->
         <provider
             android:name=".SearchSettingsProvider"
             android:authorities="${applicationId}.settings"
-            android:exported="true" />
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
 
         <meta-data
             android:name="xposedmodule"

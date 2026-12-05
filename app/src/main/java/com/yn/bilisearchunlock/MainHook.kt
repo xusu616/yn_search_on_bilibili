@@ -18,6 +18,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
+/**
+ * Main-process hook.
+ *
+ * Hooks are installed only after the host Application has initialized. Some
+ * companion integrations initialize SharedPreferences from their own
+ * Application lifecycle; loading Moss classes earlier caused a startup NPE.
+ */
 class MainHook : IXposedHookLoadPackage {
     @Volatile
     private var hostApplication: Application? = null
@@ -26,7 +33,7 @@ class MainHook : IXposedHookLoadPackage {
     private val lastHandoffAt = AtomicLong(0L)
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
-        if (lpparam.packageName != XposedConfig.TARGET_PACKAGE) return
+        if (lpparam.packageName != TargetApp.PACKAGE) return
         if (lpparam.processName != lpparam.packageName) return
 
         log("loading in ${lpparam.packageName}/${lpparam.processName}")
@@ -38,7 +45,7 @@ class MainHook : IXposedHookLoadPackage {
         val markInstalled = object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) {
                 val application = param.thisObject as? Application ?: return
-                if (application.packageName != XposedConfig.TARGET_PACKAGE) return
+                if (application.packageName != TargetApp.PACKAGE) return
                 hostApplication = application
                 if (!installed.compareAndSet(false, true)) return
 
@@ -184,6 +191,9 @@ class MainHook : IXposedHookLoadPackage {
     }
 
     private fun hookGrpcInterceptor(classLoader: ClassLoader) {
+        // HTTP/2 call descriptors are not available inside the wrapped call.
+        // Associate the wrapper returned by `a()` with its full RPC name, then
+        // open a scope only while that wrapper executes.
         val rpcNames = Collections.synchronizedMap(WeakHashMap<Any, String>())
         try {
             val interceptor = loadClass("x51.a", classLoader)
@@ -309,19 +319,23 @@ class MainHook : IXposedHookLoadPackage {
                 val application = hostApplication ?: return
                 if (!RuntimeSettings.searchEnabled(application)) return
                 val map = param.args.firstOrNull() as? MutableMap<Any?, Any?> ?: return
-                map["mobi_app"] = XposedConfig.MOBI_APP
-                map["channel"] = XposedConfig.CHANNEL
-                map["build"] = XposedConfig.BUILD.toString()
+                map["mobi_app"] = SearchIdentityProfile.MOBI_APP
+                map["channel"] = SearchIdentityProfile.CHANNEL
+                map["build"] = SearchIdentityProfile.BUILD.toString()
                 logDebug("rewrote REST identity in ${interceptorClass.name}")
             }
         })
     }
 
+    /**
+     * Optional emergency path retained for terms that still return an empty
+     * SearchAll response. It does not replace the primacy direct-identity path.
+     */
     private fun handoffToInternationalSearch() {
+        val requestedQuery = pendingQuery.getAndSet(null) ?: return
         val application = hostApplication ?: return
         if (!RuntimeSettings.searchEnabled(application)) return
         if (!RuntimeSettings.fallbackEnabled(application)) return
-        val requestedQuery = pendingQuery.getAndSet(null) ?: return
         val requestedAt = pendingQueryAt.get()
         val now = System.currentTimeMillis()
         if (now - requestedAt > QUERY_VALIDITY_MS) return
@@ -412,6 +426,8 @@ class MainHook : IXposedHookLoadPackage {
         const val HANDOFF_COOLDOWN_MS = 3_000L
         const val INTERNATIONAL_SEARCH_ACTIVITY =
             "com.bilibili.search.main.BiliMainSearchActivity"
+        // The current international app is a mainline client. Keep the old
+        // white-label package as a secondary compatibility target.
         val INTERNATIONAL_PACKAGES = listOf("com.bilibili.app.in", "com.bstar.intl")
     }
 }

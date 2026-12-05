@@ -24,11 +24,11 @@ internal object IdentityPayload {
         return rewriteMessage(
             source = source,
             stringFields = mapOf(
-                METADATA_MOBI_APP_FIELD to XposedConfig.MOBI_APP,
-                METADATA_CHANNEL_FIELD to XposedConfig.CHANNEL,
+                METADATA_MOBI_APP_FIELD to SearchIdentityProfile.MOBI_APP,
+                METADATA_CHANNEL_FIELD to SearchIdentityProfile.CHANNEL,
             ),
             varintFields = mapOf(
-                METADATA_BUILD_FIELD to XposedConfig.BUILD,
+                METADATA_BUILD_FIELD to SearchIdentityProfile.BUILD,
             ),
         )
     }
@@ -37,13 +37,13 @@ internal object IdentityPayload {
         return rewriteMessage(
             source = source,
             stringFields = mapOf(
-                DEVICE_MOBI_APP_FIELD to XposedConfig.MOBI_APP,
-                DEVICE_CHANNEL_FIELD to XposedConfig.CHANNEL,
-                DEVICE_VERSION_NAME_FIELD to XposedConfig.VERSION_NAME,
+                DEVICE_MOBI_APP_FIELD to SearchIdentityProfile.MOBI_APP,
+                DEVICE_CHANNEL_FIELD to SearchIdentityProfile.CHANNEL,
+                DEVICE_VERSION_NAME_FIELD to SearchIdentityProfile.VERSION_NAME,
             ),
             varintFields = mapOf(
-                DEVICE_APP_ID_FIELD to XposedConfig.APP_ID,
-                DEVICE_BUILD_FIELD to XposedConfig.BUILD,
+                DEVICE_APP_ID_FIELD to SearchIdentityProfile.APP_ID,
+                DEVICE_BUILD_FIELD to SearchIdentityProfile.BUILD,
             ),
         )
     }
@@ -168,9 +168,15 @@ internal object IdentityPayload {
     )
 }
 
-internal object XposedConfig {
-    const val TARGET_PACKAGE = "tv.danmaku.bili"
-    const val TARGET_VERSION_CODE = 8030200
+internal object TargetApp {
+    const val PACKAGE = "tv.danmaku.bili"
+}
+
+/**
+ * The new `com.bilibili.app.in` client uses the mainline SearchAll protocol.
+ * Advertising this exact profile makes the host's own converter usable again.
+ */
+internal object SearchIdentityProfile {
     const val APP_ID = 14L
     const val MOBI_APP = "android_i"
     const val CHANNEL = "google"
