@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">B站搜索身份改写</string>
+    <string name="app_name">在国内版B站搜到小药娘</string>
     <string name="xposed_description">仅在哔哩哔哩搜索请求中使用国际版 mobi_app 身份</string>
     <string name="search_scope">为哔哩哔哩的搜索请求使用国际版客户端身份。</string>
     <string name="search_enabled_title">启用搜索增强</string>
