@@ -406,7 +406,7 @@ class MainHook : IXposedHookLoadPackage {
         const val HANDOFF_COOLDOWN_MS = 3_000L
         const val INTERNATIONAL_SEARCH_ACTIVITY =
             "com.bilibili.search.main.BiliMainSearchActivity"
-        val INTERNATIONAL_PACKAGES = listOf("com.bstar.intl", "com.bilibili.app.in")
+        val INTERNATIONAL_PACKAGES = listOf("com.bilibili.app.in", "com.bstar.intl")
     }
 }
 

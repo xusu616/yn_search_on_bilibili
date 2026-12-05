@@ -34,7 +34,7 @@ class IdentityPayloadTest {
 
         val rewritten = IdentityPayload.rewriteDevice(source)
 
-        assertEquals(1L, readVarintField(rewritten, 1))
+        assertEquals(XposedConfig.APP_ID, readVarintField(rewritten, 1))
         assertEquals(XposedConfig.BUILD, readVarintField(rewritten, 2))
         assertEquals("buvid", readStringField(rewritten, 3))
         assertEquals(XposedConfig.MOBI_APP, readStringField(rewritten, 4))

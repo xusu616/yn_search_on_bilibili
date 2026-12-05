@@ -14,6 +14,7 @@ internal object IdentityPayload {
     private const val METADATA_BUILD_FIELD = 4
     private const val METADATA_CHANNEL_FIELD = 5
 
+    private const val DEVICE_APP_ID_FIELD = 1
     private const val DEVICE_BUILD_FIELD = 2
     private const val DEVICE_MOBI_APP_FIELD = 4
     private const val DEVICE_CHANNEL_FIELD = 7
@@ -41,6 +42,7 @@ internal object IdentityPayload {
                 DEVICE_VERSION_NAME_FIELD to XposedConfig.VERSION_NAME,
             ),
             varintFields = mapOf(
+                DEVICE_APP_ID_FIELD to XposedConfig.APP_ID,
                 DEVICE_BUILD_FIELD to XposedConfig.BUILD,
             ),
         )
@@ -169,8 +171,9 @@ internal object IdentityPayload {
 internal object XposedConfig {
     const val TARGET_PACKAGE = "tv.danmaku.bili"
     const val TARGET_VERSION_CODE = 8030200
-    const val MOBI_APP = "bstar_a"
+    const val APP_ID = 14L
+    const val MOBI_APP = "android_i"
     const val CHANNEL = "google"
-    const val BUILD = 3831100L
-    const val VERSION_NAME = "3.83.1"
+    const val BUILD = 9220200L
+    const val VERSION_NAME = "6.10.0"
 }

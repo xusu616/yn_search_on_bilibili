@@ -30,9 +30,9 @@
 | HTTP/1.1 | `l61.a.intercept` | 识别搜索 URL 并打开作用域 |
 | REST 公共参数 | `DefaultRequestInterceptor.addCommonParam(Map)` | 搜索时改写 `mobi_app`、`channel` 和 `build` |
 
-国际版 3.83.1 的实际 Manifest 使用 `MOBI_APP=bstar_a`，
-`FAWKES_APP_KEY=bstar_a2022`，而不是部分旧版本使用的
-`android_i`。因此当前模块使用 `bstar_a` 作为 gRPC 身份。
+新版国际版 6.10.0 使用 `MOBI_APP=android_i` 和
+`FAWKES_APP_KEY=android_i`，设备 AppId 为 `14`。旧白版
+`com.bstar.intl` 3.83.1 才使用 `bstar_a`。
 
 所有身份改写都有请求作用域限制，不修改播放、账号、心跳等无关请求。
 
@@ -66,8 +66,8 @@ app\build\outputs\apk\debug\app-debug.apk
 
 国内版和国际版的主搜索协议结构不同。模块先用 `bstar_a` 身份请求国内版
 原接口；若 `SearchAll` 仍返回 0 条，则通过导出的
-`android.intent.action.SEARCH` 入口把相同关键词交给已安装的
-`com.bstar.intl` 国际版搜索页。
+`android.intent.action.SEARCH` 入口把相同关键词优先交给
+`com.bilibili.app.in`，其次才尝试 `com.bstar.intl`。
 
 这条回退链复用国际版自己的请求、鉴权和结果解析，避免在国内版进程中
 重新实现整套国际版 gRPC 模型。
