@@ -142,6 +142,8 @@ class MainHook : IXposedHookLoadPackage {
     }
 
     private fun mustRewriteSearchIdentity(providerMethod: String): Boolean {
+        val application = hostApplication ?: return false
+        if (!RuntimeSettings.searchEnabled(application)) return false
         if (SearchRequestScope.isActive()) return true
         val stack = Thread.currentThread().stackTrace
         return stack.any { frame ->
@@ -304,6 +306,8 @@ class MainHook : IXposedHookLoadPackage {
             @Suppress("UNCHECKED_CAST")
             override fun afterHookedMethod(param: MethodHookParam) {
                 if (!SearchRequestScope.isActive()) return
+                val application = hostApplication ?: return
+                if (!RuntimeSettings.searchEnabled(application)) return
                 val map = param.args.firstOrNull() as? MutableMap<Any?, Any?> ?: return
                 map["mobi_app"] = XposedConfig.MOBI_APP
                 map["channel"] = XposedConfig.CHANNEL
@@ -314,13 +318,15 @@ class MainHook : IXposedHookLoadPackage {
     }
 
     private fun handoffToInternationalSearch() {
+        val application = hostApplication ?: return
+        if (!RuntimeSettings.searchEnabled(application)) return
+        if (!RuntimeSettings.fallbackEnabled(application)) return
         val requestedQuery = pendingQuery.getAndSet(null) ?: return
         val requestedAt = pendingQueryAt.get()
         val now = System.currentTimeMillis()
         if (now - requestedAt > QUERY_VALIDITY_MS) return
         if (now - lastHandoffAt.get() < HANDOFF_COOLDOWN_MS) return
 
-        val application = hostApplication ?: return
         for (packageName in INTERNATIONAL_PACKAGES) {
             val intent = Intent(Intent.ACTION_SEARCH).apply {
                 component = ComponentName(packageName, INTERNATIONAL_SEARCH_ACTIVITY)

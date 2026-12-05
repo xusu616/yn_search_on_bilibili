@@ -2,5 +2,10 @@
 <resources>
     <string name="app_name">B站搜索身份改写</string>
     <string name="xposed_description">仅在哔哩哔哩搜索请求中使用国际版 mobi_app 身份</string>
-    <string name="main_instructions">当前策略\n\n• 搜索请求模拟新版国际版 6.10.0 身份\n• gRPC：mobi_app=android_i，appId=14，build=9220200\n• 若 SearchAll 返回 0 条，优先打开 com.bilibili.app.in 搜索页\n• 播放、账号、心跳等其他请求不变\n\n使用步骤\n\n1. 同时安装国内版和新版国际版哔哩哔哩\n2. 在 LSPosed 中启用本模块，作用域勾选国内版“哔哩哔哩”\n3. 强制停止国内版后重新打开\n4. 国内版搜不到时，模块会自动打开新版国际版搜索页\n\n版本说明\n\n本版按国内版 8.3.0（8030200）和国际版 6.10.0（9220200）校准。若国内版升级后日志不再出现搜索 Hook 行，说明混淆类名已经变化。</string>
+    <string name="main_instructions">搜索增强开关默认开启。模块只为搜索请求模拟新版国际版 6.10.0 身份：mobi_app=android_i、build=9220200、appId=14。播放、账号、心跳等其他请求不变。</string>
+    <string name="search_enabled_title">启用搜索增强</string>
+    <string name="search_enabled_summary">使用国际版 6.10.0 的搜索身份请求国内版 SearchAll。</string>
+    <string name="fallback_enabled_title">无结果时打开国际版</string>
+    <string name="fallback_enabled_summary">仅当 SearchAll 返回 0 条时，优先打开 com.bilibili.app.in 的搜索页。</string>
+    <string name="settings_hint">设置约 2 秒内生效。若搜索 Hook 未更新，请强制停止国内版哔哩哔哩后重新打开。</string>
 </resources>
