@@ -25,8 +25,12 @@ import androidx.compose.ui.unit.dp
 internal fun SearchSettingsScreen(
     searchEnabled: Boolean,
     fallbackEnabled: Boolean,
+    preserveSearchPage: Boolean,
+    expandSearchHistory: Boolean,
     onSearchChange: (Boolean) -> Unit,
     onFallbackChange: (Boolean) -> Unit,
+    onPreserveSearchPageChange: (Boolean) -> Unit,
+    onExpandSearchHistoryChange: (Boolean) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
@@ -64,31 +68,26 @@ internal fun SearchSettingsScreen(
                     color = colors.primary,
                     style = type.labelLarge,
                 )
-                Row(
-                    Modifier.fillMaxWidth()
-                        .toggleable(
-                            value = fallbackEnabled,
-                            enabled = searchEnabled,
-                            role = Role.Switch,
-                            onValueChange = onFallbackChange,
-                        )
-                        .padding(vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            stringResource(R.string.fallback_enabled_title),
-                            color = if (searchEnabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f),
-                            style = type.titleMedium,
-                        )
-                        SupportingText(
-                            stringResource(R.string.fallback_enabled_summary),
-                            color = if (searchEnabled) colors.onSurfaceVariant else colors.onSurface.copy(alpha = 0.38f),
-                        )
-                    }
-                    Switch(checked = fallbackEnabled, onCheckedChange = null, enabled = searchEnabled)
-                }
+                SettingSwitch(
+                    title = stringResource(R.string.fallback_enabled_title),
+                    summary = stringResource(R.string.fallback_enabled_summary),
+                    checked = fallbackEnabled,
+                    enabled = searchEnabled,
+                    onCheckedChange = onFallbackChange,
+                )
+                SettingSwitch(
+                    title = stringResource(R.string.preserve_search_page_title),
+                    summary = stringResource(R.string.preserve_search_page_summary),
+                    checked = preserveSearchPage,
+                    enabled = searchEnabled,
+                    onCheckedChange = onPreserveSearchPageChange,
+                )
+                SettingSwitch(
+                    title = stringResource(R.string.expand_search_history_title),
+                    summary = stringResource(R.string.expand_search_history_summary),
+                    checked = expandSearchHistory,
+                    onCheckedChange = onExpandSearchHistoryChange,
+                )
                 HorizontalDivider(color = colors.outlineVariant)
                 RequestDetails()
                 HorizontalDivider(color = colors.outlineVariant)
@@ -104,6 +103,37 @@ internal fun SearchSettingsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SettingSwitch(
+    title: String,
+    summary: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth()
+            .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                title,
+                color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            SupportingText(
+                summary,
+                color = if (enabled) colors.onSurfaceVariant else colors.onSurface.copy(alpha = 0.38f),
+            )
+        }
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 

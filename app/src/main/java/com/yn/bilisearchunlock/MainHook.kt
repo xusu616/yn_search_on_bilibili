@@ -79,6 +79,8 @@ class MainHook : IXposedHookLoadPackage {
         hookGrpcInterceptor(classLoader)
         hookRestIdentity(classLoader)
         hookSearchResponse(classLoader)
+        hookHistoryHolder(classLoader, "SearchHistoryHolderB", "v2", "h")
+        hookHistoryHolder(classLoader, "SearchHistoryHolderC", "z2", "g")
 
         log("hooks installed")
     }
@@ -137,7 +139,7 @@ class MainHook : IXposedHookLoadPackage {
 
         XposedBridge.hookMethod(method, object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) {
-                if (!mustRewriteSearchIdentity(methodName)) return
+                if (!mustRewriteSearchIdentity()) return
                 val source = param.result as? ByteArray ?: return
                 val rewritten = rewrite(source)
                 if (!rewritten.contentEquals(source)) {
@@ -148,18 +150,19 @@ class MainHook : IXposedHookLoadPackage {
         })
     }
 
-    private fun mustRewriteSearchIdentity(providerMethod: String): Boolean {
+    private fun mustRewriteSearchIdentity(): Boolean {
         val application = hostApplication ?: return false
         if (!RuntimeSettings.searchEnabled(application)) return false
-        if (SearchRequestScope.isActive()) return true
+        SearchRequestScope.current()?.let { return it }
         val stack = Thread.currentThread().stackTrace
+        if (RuntimeSettings.preserveSearchPage(application)) {
+            return stack.any(SearchRequestPolicy::isResultFrame)
+        }
         return stack.any { frame ->
             val className = frame.className
             className.contains("BiliMainSearchResultDataLoader") ||
                 className.contains("SearchMossKtx") ||
-                (className.contains("polymer.app.search") &&
-                    (frame.methodName.contains("Search", ignoreCase = true) ||
-                        providerMethod in setOf("k", "n")))
+                className.contains("polymer.app.search")
         }
     }
 
@@ -170,19 +173,8 @@ class MainHook : IXposedHookLoadPackage {
                 it.name == "intercept" && it.parameterTypes.size == 1
             } ?: throw NoSuchMethodException("l61.a.intercept")
 
-            XposedBridge.hookMethod(method, object : XC_MethodHook() {
-                private val entered = ThreadLocal.withInitial<Boolean> { false }
-
-                override fun beforeHookedMethod(param: MethodHookParam) {
-                    val isSearch = isSearchHttpCall(param.args.firstOrNull())
-                    entered.set(isSearch)
-                    if (isSearch) SearchRequestScope.enter()
-                }
-
-                override fun afterHookedMethod(param: MethodHookParam) {
-                    if (entered.get() == true) SearchRequestScope.leave()
-                    entered.remove()
-                }
+            XposedBridge.hookMethod(method, requestScopeHook { param ->
+                httpRequestUrl(param.args.firstOrNull())
             })
             log("HTTP/1.1 search scope hooked")
         } catch (t: Throwable) {
@@ -215,20 +207,8 @@ class MainHook : IXposedHookLoadPackage {
                 it.name == "e" && it.parameterTypes.size == 2
             } ?: throw NoSuchMethodException("x51.a\$a.e")
 
-            XposedBridge.hookMethod(executeCall, object : XC_MethodHook() {
-                private val entered = ThreadLocal.withInitial<Boolean> { false }
-
-                override fun beforeHookedMethod(param: MethodHookParam) {
-                    val rpcName = rpcNames[param.thisObject]
-                    val isSearch = rpcName != null && isSearchRpc(rpcName)
-                    entered.set(isSearch)
-                    if (isSearch) SearchRequestScope.enter()
-                }
-
-                override fun afterHookedMethod(param: MethodHookParam) {
-                    if (entered.get() == true) SearchRequestScope.leave()
-                    entered.remove()
-                }
+            XposedBridge.hookMethod(executeCall, requestScopeHook { param ->
+                rpcNames[param.thisObject]
             })
             log("gRPC HTTP/2 search scope hooked")
         } catch (t: Throwable) {
@@ -243,19 +223,8 @@ class MainHook : IXposedHookLoadPackage {
                 it.name == "intercept" && it.parameterTypes.size == 1
             }
             if (intercept != null) {
-                XposedBridge.hookMethod(intercept, object : XC_MethodHook() {
-                    private val entered = ThreadLocal.withInitial<Boolean> { false }
-
-                    override fun beforeHookedMethod(param: MethodHookParam) {
-                        val isSearch = isSearchHttpCall(param.args.firstOrNull())
-                        entered.set(isSearch)
-                        if (isSearch) SearchRequestScope.enter()
-                    }
-
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        if (entered.get() == true) SearchRequestScope.leave()
-                        entered.remove()
-                    }
+                XposedBridge.hookMethod(intercept, requestScopeHook { param ->
+                    httpRequestUrl(param.args.firstOrNull())
                 })
             }
 
@@ -315,7 +284,7 @@ class MainHook : IXposedHookLoadPackage {
         XposedBridge.hookMethod(method, object : XC_MethodHook() {
             @Suppress("UNCHECKED_CAST")
             override fun afterHookedMethod(param: MethodHookParam) {
-                if (!SearchRequestScope.isActive()) return
+                if (SearchRequestScope.current() != true) return
                 val application = hostApplication ?: return
                 if (!RuntimeSettings.searchEnabled(application)) return
                 val map = param.args.firstOrNull() as? MutableMap<Any?, Any?> ?: return
@@ -367,22 +336,65 @@ class MainHook : IXposedHookLoadPackage {
         }
     }
 
-    private fun isSearchHttpCall(requestOrChain: Any?): Boolean {
-        val request = callSafely(requestOrChain, "request") ?: requestOrChain ?: return false
-        val url = callSafely(request, "url") ?: return false
-        return isSearchText(url.toString())
+    private fun httpRequestUrl(requestOrChain: Any?): String? {
+        val request = callSafely(requestOrChain, "request") ?: requestOrChain ?: return null
+        return callSafely(request, "url")?.toString()
     }
 
-    private fun isSearchRpc(rpcName: String): Boolean = isSearchText(rpcName)
+    private fun requestScopeHook(requestName: (XC_MethodHook.MethodHookParam) -> String?): XC_MethodHook {
+        return object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) {
+                val name = requestName(param) ?: return
+                if (!SearchRequestPolicy.isSearchRequest(name)) return
+                val application = hostApplication ?: return
+                val rewrite = SearchRequestPolicy.shouldRewrite(
+                    name,
+                    RuntimeSettings.preserveSearchPage(application),
+                )
+                SearchRequestScope.enter(rewrite)
+                param.setObjectExtra(REQUEST_SCOPE_KEY, true)
+            }
 
-    private fun isSearchText(text: String): Boolean {
-        val lower = text.lowercase()
-        return lower.contains("searchall") ||
-            lower.contains("search_all") ||
-            lower.contains("searchmoss") ||
-            lower.contains("search/type") ||
-            lower.contains("/x/v2/search") ||
-            lower.contains("/x/web-interface/search")
+            override fun afterHookedMethod(param: MethodHookParam) {
+                if (param.getObjectExtra(REQUEST_SCOPE_KEY) == true) SearchRequestScope.leave()
+            }
+        }
+    }
+
+    private fun hookHistoryHolder(
+        classLoader: ClassLoader,
+        className: String,
+        bindMethod: String,
+        expandedField: String,
+    ) {
+        try {
+            val holder = loadClass("com.bilibili.search2.stardust.history.$className", classLoader)
+            val expanded = holder.getDeclaredField(expandedField).apply { isAccessible = true }
+            require(expanded.type == Boolean::class.javaPrimitiveType)
+            val bind = holder.getDeclaredMethod(
+                bindMethod,
+                List::class.java,
+                String::class.java,
+                Boolean::class.javaPrimitiveType,
+            )
+            XposedBridge.hookMethod(bind, object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    val application = hostApplication ?: return
+                    if (!RuntimeSettings.expandSearchHistory(application)) return
+                    val history = param.args[0] as? List<*> ?: return
+                    if (history.isEmpty()) return
+                    val initialized = XposedHelpers.getAdditionalInstanceField(param.thisObject, HISTORY_STATE_KEY) == true
+                    if (initialized && param.args[2] != true) return
+
+                    expanded.setBoolean(param.thisObject, true)
+                    param.args[2] = false
+                    XposedHelpers.setAdditionalInstanceField(param.thisObject, HISTORY_STATE_KEY, true)
+                }
+            })
+            log("default history expansion hooked ($className)")
+        } catch (t: Throwable) {
+            warn("history expansion hook failed ($className)", t)
+        }
     }
 
     private fun extractGrpcMethodName(descriptor: Any?): String? {
@@ -424,25 +436,12 @@ class MainHook : IXposedHookLoadPackage {
         const val HOOK_INSTALL_DELAY_MS = 1_000L
         const val QUERY_VALIDITY_MS = 30_000L
         const val HANDOFF_COOLDOWN_MS = 3_000L
+        const val REQUEST_SCOPE_KEY = "com.yn.bilisearchunlock.request_scope"
+        const val HISTORY_STATE_KEY = "com.yn.bilisearchunlock.history_initialized"
         const val INTERNATIONAL_SEARCH_ACTIVITY =
             "com.bilibili.search.main.BiliMainSearchActivity"
         // The current international app is a mainline client. Keep the old
         // white-label package as a secondary compatibility target.
         val INTERNATIONAL_PACKAGES = listOf("com.bilibili.app.in", "com.bstar.intl")
     }
-}
-
-private object SearchRequestScope {
-    private val depth = ThreadLocal.withInitial<Int> { 0 }
-
-    fun enter() {
-        depth.set((depth.get() ?: 0) + 1)
-    }
-
-    fun leave() {
-        val current = depth.get() ?: 0
-        if (current <= 1) depth.remove() else depth.set(current - 1)
-    }
-
-    fun isActive(): Boolean = (depth.get() ?: 0) > 0
 }

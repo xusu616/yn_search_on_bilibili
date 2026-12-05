@@ -13,6 +13,8 @@ internal object SettingsStore {
     private const val PREFS_NAME = "search_settings"
     private const val KEY_SEARCH_ENABLED = "search_enabled"
     private const val KEY_FALLBACK_ENABLED = "fallback_enabled"
+    private const val KEY_PRESERVE_SEARCH_PAGE = "preserve_search_page"
+    private const val KEY_EXPAND_SEARCH_HISTORY = "expand_search_history"
 
     fun searchEnabled(context: Context): Boolean {
         return preferences(context).getBoolean(KEY_SEARCH_ENABLED, true)
@@ -30,10 +32,26 @@ internal object SettingsStore {
         preferences(context).edit().putBoolean(KEY_FALLBACK_ENABLED, enabled).apply()
     }
 
+    fun preserveSearchPage(context: Context): Boolean =
+        preferences(context).getBoolean(KEY_PRESERVE_SEARCH_PAGE, true)
+
+    fun expandSearchHistory(context: Context): Boolean =
+        preferences(context).getBoolean(KEY_EXPAND_SEARCH_HISTORY, false)
+
+    fun setPreserveSearchPage(context: Context, enabled: Boolean) {
+        preferences(context).edit().putBoolean(KEY_PRESERVE_SEARCH_PAGE, enabled).apply()
+    }
+
+    fun setExpandSearchHistory(context: Context, enabled: Boolean) {
+        preferences(context).edit().putBoolean(KEY_EXPAND_SEARCH_HISTORY, enabled).apply()
+    }
+
     fun snapshot(context: Context): Bundle {
         return Bundle().apply {
             putBoolean(KEY_SEARCH_ENABLED, searchEnabled(context))
             putBoolean(KEY_FALLBACK_ENABLED, fallbackEnabled(context))
+            putBoolean(KEY_PRESERVE_SEARCH_PAGE, preserveSearchPage(context))
+            putBoolean(KEY_EXPAND_SEARCH_HISTORY, expandSearchHistory(context))
         }
     }
 
@@ -44,6 +62,12 @@ internal object SettingsStore {
     fun readFallbackEnabled(bundle: Bundle?, fallback: Boolean): Boolean {
         return bundle?.getBoolean(KEY_FALLBACK_ENABLED, fallback) ?: fallback
     }
+
+    fun readPreserveSearchPage(bundle: Bundle?): Boolean =
+        bundle?.getBoolean(KEY_PRESERVE_SEARCH_PAGE, true) ?: true
+
+    fun readExpandSearchHistory(bundle: Bundle?): Boolean =
+        bundle?.getBoolean(KEY_EXPAND_SEARCH_HISTORY, false) ?: false
 
     private fun preferences(context: Context) = context.getSharedPreferences(
         PREFS_NAME,
@@ -106,6 +130,12 @@ internal object RuntimeSettings {
     @Volatile
     private var cachedFallbackEnabled = false
 
+    @Volatile
+    private var cachedPreserveSearchPage = true
+
+    @Volatile
+    private var cachedExpandSearchHistory = false
+
     fun searchEnabled(context: Context): Boolean {
         refresh(context)
         return cachedSearchEnabled
@@ -114,6 +144,16 @@ internal object RuntimeSettings {
     fun fallbackEnabled(context: Context): Boolean {
         refresh(context)
         return cachedFallbackEnabled
+    }
+
+    fun preserveSearchPage(context: Context): Boolean {
+        refresh(context)
+        return cachedPreserveSearchPage
+    }
+
+    fun expandSearchHistory(context: Context): Boolean {
+        refresh(context)
+        return cachedExpandSearchHistory
     }
 
     private fun refresh(context: Context) {
@@ -131,6 +171,8 @@ internal object RuntimeSettings {
 
         cachedSearchEnabled = SettingsStore.readSearchEnabled(bundle, true)
         cachedFallbackEnabled = SettingsStore.readFallbackEnabled(bundle, false)
+        cachedPreserveSearchPage = SettingsStore.readPreserveSearchPage(bundle)
+        cachedExpandSearchHistory = SettingsStore.readExpandSearchHistory(bundle)
         cachedAt = now
     }
 }
